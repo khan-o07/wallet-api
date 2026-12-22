@@ -142,6 +142,27 @@ class TransferApiTests {
         assertBalance(to, 20);
     }
 
+    @Test
+    void missingTransferFieldsAreRejectedWithoutChangingBalances() throws Exception {
+        long from = accountWith(100);
+        long to = accountWith(20);
+
+        mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"fromAccountId":%d,"toAccountId":%d}
+                        """.formatted(from, to)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"toAccountId":%d,"amount":10}
+                        """.formatted(to)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"fromAccountId":%d,"amount":10}
+                        """.formatted(from)))
+                .andExpect(status().isBadRequest());
+
+        assertBalances(from, to, 100, 20);
+    }
+
     private long accountWith(long balance) {
         long id = accounts.create("Mina").id();
         accounts.deposit(id, balance);

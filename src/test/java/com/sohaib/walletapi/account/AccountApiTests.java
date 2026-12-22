@@ -1,12 +1,15 @@
 package com.sohaib.walletapi.account;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -20,6 +23,7 @@ import java.util.regex.Pattern;
 @AutoConfigureMockMvc
 class AccountApiTests {
     @Autowired MockMvc mvc;
+    @Autowired AccountService accounts;
 
     @Test
     void createsAccountReadsBalanceAndDeposits() throws Exception {
@@ -76,6 +80,35 @@ class AccountApiTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status", is(400)))
                 .andExpect(jsonPath("$.path", is("/accounts/1/deposits")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "1.5", "9223372036854775808"})
+    void rejectsInvalidDepositAmountsWithoutChangingBalance(String amount) throws Exception {
+        long id = accounts.create("Mina").id();
+        mvc.perform(post("/accounts/{id}/deposits", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":" + amount + "}"))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, accounts.get(id).balancePaise());
+    }
+
+    @Test
+    void missingDepositAmountIsRejected() throws Exception {
+        long id = accounts.create("Mina").id();
+        mvc.perform(post("/accounts/{id}/deposits", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, accounts.get(id).balancePaise());
+    }
+
+    @Test
+    void depositOverflowDoesNotChangeBalance() throws Exception {
+        long id = accounts.create("Mina").id();
+        accounts.deposit(id, Long.MAX_VALUE);
+        mvc.perform(post("/accounts/{id}/deposits", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":1}"))
+                .andExpect(status().is(422));
+        assertEquals(Long.MAX_VALUE, accounts.get(id).balancePaise());
     }
 
     @Test

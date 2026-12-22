@@ -4,3 +4,6 @@ target/
 *.log
 .idea/
 .vscode/
+data/
+*.mv.db
+*.trace.db

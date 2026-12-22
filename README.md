@@ -1,65 +1,43 @@
 # Wallet API
 
-A Java 21 / Spring Boot wallet API. Amounts are whole paise (`long`).
+Java 21 / Spring Boot wallet API. All amounts are whole paise (`long`).
 
 ## Run and test
 
-```powershell
-.\mvnw.cmd spring-boot:run
-.\mvnw.cmd test
+```sh
+./mvnw spring-boot:run
+./mvnw test
 ```
 
-On macOS or Linux, use `./mvnw` instead of `.\mvnw.cmd`.
+Windows: use `.\mvnw.cmd` in place of `./mvnw`. Runtime data is stored in file-backed
+H2 at `./data/walletdb`; tests use in-memory H2.
 
-The application stores data in a file-backed H2 database at `./data/walletdb`.
-Tests use an in-memory H2 database.
-
-## API examples
-
-Create an account (starts with a zero balance):
+## Try it
 
 ```sh
-curl -i -X POST http://localhost:8080/accounts \
-  -H "Content-Type: application/json" \
-  -d '{"ownerName":"Mina"}'
+curl -X POST http://localhost:8080/accounts -H "Content-Type: application/json" -d '{"ownerName":"Mina"}'
+curl -X POST http://localhost:8080/accounts -H "Content-Type: application/json" -d '{"ownerName":"Sam"}'
+curl -X POST http://localhost:8080/accounts/1/deposits -H "Content-Type: application/json" -d '{"amount":1250}'
+curl http://localhost:8080/accounts/1/balance
+curl -X POST http://localhost:8080/transfers -H "Content-Type: application/json" -H "Idempotency-Key: transfer-1" -d '{"fromAccountId":1,"toAccountId":2,"amount":300}'
+curl http://localhost:8080/accounts/1/transactions
 ```
 
-Deposit 1,250 paise and read the balance (replace `1` with the returned account ID):
+Use the account IDs returned by account creation. The transaction history lists signed
+ledger entries; the two sides of a transfer share a `transactionId`.
 
-```sh
-curl -i -X POST http://localhost:8080/accounts/1/deposits \
-  -H "Content-Type: application/json" \
-  -d '{"amount":1250}'
+## Design and limitations
 
-curl -i http://localhost:8080/accounts/1/balance
-```
+- Transfers lock accounts in ascending ID order, conditionally debit only when funds
+  are sufficient, and credit with overflow checking. Balance updates and ledger entries
+  commit or roll back together.
+- Deposits and transfers accept an optional `Idempotency-Key`. Successful repeats with
+  the same request replay the saved response; key reuse for a different request returns
+  422. Failed operations do not reserve keys.
+- Unknown accounts return 404; non-positive amounts and same-account transfers return
+  400. Insufficient funds and balance overflow return 422. Errors share a JSON shape.
+- There is no authentication or authorization. The app uses one file-backed H2
+  database, and the H2 console is enabled at `/h2-console` with the `sa` user and blank
+  password. Do not expose it to untrusted networks.
 
-Transfer 300 paise between accounts:
-
-```sh
-curl -i -X POST http://localhost:8080/transfers \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: transfer-example-1" \
-  -d '{"fromAccountId":1,"toAccountId":2,"amount":300}'
-```
-
-The idempotency header is optional. Reusing a key for the same operation and values
-replays the saved status and JSON body; reusing it for different values returns 422.
-Only successful operations reserve a key.
-
-## Design and current limitations
-
-- Controllers call services, which use Spring Data JPA repositories.
-- Transfers run in one transaction, lock accounts in ascending ID order, and debit
-  only when the source has enough funds. Failed transfers roll back.
-- Deposits and transfer credits use overflow-checked arithmetic. Requests must use
-  positive whole-paise amounts; an unknown account returns 404.
-- Validation and business errors use a shared JSON response with timestamp, status,
-  error, message, and path.
-- There is no authentication or authorization. The H2 console is enabled at
-  `/h2-console`; the configured database user is `sa` with a blank password.
-
-## Next
-
-Add authentication and authorization, and disable the H2 console outside local
-development before exposing the API beyond a trusted environment.
+**Next:** add authentication and disable the H2 console outside local development.

@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/accounts")
 public class AccountController {
@@ -34,6 +36,11 @@ public class AccountController {
     @GetMapping("/{id}/balance")
     public AccountResponse balance(@PathVariable long id) {
         return service.get(id);
+    }
+
+    @GetMapping("/{id}/transactions")
+    public List<TransactionResponse> transactions(@PathVariable long id) {
+        return service.getTransactions(id);
     }
 
     @PostMapping("/{id}/deposits")

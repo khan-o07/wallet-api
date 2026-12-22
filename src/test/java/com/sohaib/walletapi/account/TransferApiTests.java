@@ -29,6 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TransferApiTests {
     @Autowired MockMvc mvc;
     @Autowired AccountService accounts;
+    @Autowired LedgerEntryRepository ledger;
 
     @Test
     void transfersInBothDirectionsIncludingTheFullBalance() throws Exception {
@@ -95,6 +96,7 @@ class TransferApiTests {
 
         assertEquals(200, Collections.frequency(statuses, 200));
         assertBalances(first, second, 900, 1100);
+        assertLedgerMatchesBalances(first, second);
     }
 
     @Test
@@ -107,6 +109,7 @@ class TransferApiTests {
         assertEquals(5, Collections.frequency(statuses, 200));
         assertEquals(35, Collections.frequency(statuses, 422));
         assertBalances(from, to, 0, 15);
+        assertLedgerMatchesBalances(from, to);
     }
 
     @Test
@@ -213,5 +216,14 @@ class TransferApiTests {
 
     private void assertBalance(long id, long expected) {
         assertEquals(expected, accounts.get(id).balancePaise());
+    }
+
+    private void assertLedgerMatchesBalances(long... accountIds) {
+        for (long accountId : accountIds) {
+            long ledgerBalance = ledger.findByAccountId(accountId).stream()
+                    .mapToLong(LedgerEntry::getAmountPaise)
+                    .reduce(0, Math::addExact);
+            assertEquals(accounts.get(accountId).balancePaise(), ledgerBalance);
+        }
     }
 }

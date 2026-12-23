@@ -24,8 +24,10 @@ run `bash check.sh http://127.0.0.1:18081`.
 
 ## Try it with curl
 
-Run this in a second PowerShell window. Each run creates two accounts and
+Run either example in a second terminal. Each run creates two accounts and
 uses their returned IDs. Repeat just the transfer command to try a safe retry.
+
+### PowerShell
 
 ```powershell
 $base = 'http://localhost:8080'
@@ -42,6 +44,32 @@ $payment | curl.exe -sS -H $json -H "Idempotency-Key: transfer-$from-$to" --data
 curl.exe -sS "$base/accounts/$from/balance"
 curl.exe -sS "$base/accounts/$to/balance"
 curl.exe -sS "$base/accounts/$from/transactions"
+```
+
+### Bash
+
+This example uses Python 3 to read the account IDs.
+
+```bash
+base=http://localhost:8080
+json='Content-Type: application/json'
+py=python3
+python3 --version >/dev/null 2>&1 || py=python
+account_id() {
+  "$py" -c 'import json, sys; print(json.load(sys.stdin)["id"])'
+}
+from=$(curl -fsS -H "$json" -d '{"ownerName":"Mina"}' "$base/accounts" | account_id)
+to=$(curl -fsS -H "$json" -d '{"ownerName":"Sam"}' "$base/accounts" | account_id)
+
+curl -fsS -H "$json" -H "Idempotency-Key: deposit-$from" \
+  -d '{"amount":1250}' "$base/accounts/$from/deposits"
+payment=$(printf '{"fromAccountId":%s,"toAccountId":%s,"amount":300}' "$from" "$to")
+curl -fsS -H "$json" -H "Idempotency-Key: transfer-$from-$to" \
+  -d "$payment" "$base/transfers"
+
+curl -fsS "$base/accounts/$from/balance"
+curl -fsS "$base/accounts/$to/balance"
+curl -fsS "$base/accounts/$from/transactions"
 ```
 
 Expect `balancePaise` of **950** for Mina and **300** for Sam. Mina’s history

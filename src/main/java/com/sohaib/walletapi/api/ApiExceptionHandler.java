@@ -30,9 +30,14 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ApiError> handleInvalidId(HttpServletRequest request) {
+    public ResponseEntity<ApiError> handleInvalidId(MethodArgumentTypeMismatchException exception,
+            HttpServletRequest request) {
         return ResponseEntity.badRequest().body(error(HttpStatus.BAD_REQUEST,
-                "Account ID must be a whole number within the long range.", request));
+                switch (exception.getName()) {
+                    case "limit" -> "limit must be a whole number between 1 and 200.";
+                    case "afterId" -> "afterId must be a nonnegative whole number within the long range.";
+                    default -> "Account ID must be a whole number within the long range.";
+                }, request));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

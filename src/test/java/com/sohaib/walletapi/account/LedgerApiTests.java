@@ -9,6 +9,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -99,6 +102,58 @@ class LedgerApiTests {
         assertEquals(75, entries.getFirst().getAmountPaise());
         assertNotNull(entries.getFirst().getCreatedAt());
         assertLedgerMatchesBalance(id);
+    }
+
+    @Test
+    void concurrentBackfillsRecordOneOpeningEntry() throws Exception {
+        long id = accounts.create("Imported").id();
+        jdbc.update("update accounts set balance_paise = 80 where id = ?", id);
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var tasks = java.util.stream.IntStream.range(0, 2)
+                    .mapToObj(i -> pool.submit(() -> {
+                        start.await(5, TimeUnit.SECONDS);
+                        accounts.recordOpeningBalances();
+                        return null;
+                    })).toList();
+            for (var task : tasks) {
+                task.get(10, TimeUnit.SECONDS);
+            }
+        }
+        assertEquals(List.of(80L), amounts(id));
+        assertLedgerMatchesBalance(id);
+    }
+
+    @Test
+    void cursorSkipsOtherAccountsAndKeepsLaterDeposits() throws Exception {
+        long id = accountWith(12);
+        long cursor = ledger.findByAccountId(id).getFirst().getId();
+        accountWith(99);
+        accounts.deposit(id, 15);
+        accounts.deposit(id, 20);
+        String path = "/accounts/{id}/transactions";
+        mvc.perform(get(path, id).param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].amountPaise").value(12));
+        mvc.perform(get(path, id).param("afterId", Long.toString(cursor)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].amountPaise").value(15))
+                .andExpect(jsonPath("$[1].amountPaise").value(20));
+        mvc.perform(get(path, id).param("afterId", Long.toString(Long.MAX_VALUE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void invalidPageBoundsReturnStructuredErrors() throws Exception {
+        long id = accountWith(0);
+        for (String query : List.of("limit=0", "limit=201", "afterId=-1", "limit=abc", "afterId=1.2")) {
+            mvc.perform(get("/accounts/{id}/transactions?" + query, id))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400));
+        }
     }
 
     private long accountWith(long balance) {

@@ -19,23 +19,37 @@ class LedgerEntryRepository {
     }
 
     List<LedgerEntry> findByAccountId(long accountId) {
+        return findByAccountId(accountId, 0, Integer.MAX_VALUE);
+    }
+
+    List<LedgerEntry> findByAccountId(long accountId, long afterId, int limit) {
         return entities.createQuery("""
                         select e from LedgerEntry e
-                         where e.account.id = :accountId
+                         where e.account.id = :accountId and e.id > :afterId
                          order by e.id
                         """, LedgerEntry.class)
                 .setParameter("accountId", accountId)
+                .setParameter("afterId", afterId)
+                .setMaxResults(limit)
                 .getResultList();
     }
 
-    List<Account> findAccountsWithUnledgeredBalance() {
+    boolean hasEntries(long accountId) {
+        return !entities.createQuery("select e.id from LedgerEntry e where e.account.id = :id", Long.class)
+                .setParameter("id", accountId)
+                .setMaxResults(1)
+                .getResultList().isEmpty();
+    }
+
+    List<Long> findUnledgeredAccountIds() {
         return entities.createQuery("""
-                        select a from Account a
+                        select a.id from Account a
                          where a.balancePaise > 0
                            and not exists (
                                select e.id from LedgerEntry e where e.account = a
                            )
-                        """, Account.class)
+                         order by a.id
+                        """, Long.class)
                 .getResultList();
     }
 }

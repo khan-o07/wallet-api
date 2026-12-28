@@ -61,16 +61,29 @@ public class AccountService {
     }
 
     @Transactional(readOnly = true)
-    public List<TransactionResponse> getTransactions(long id) {
+    public List<TransactionResponse> getTransactions(long id, Long afterId, Integer limit) {
+        if (afterId != null && afterId < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "afterId must be nonnegative");
+        }
+        if (limit != null && (limit < 1 || limit > 200)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 200");
+        }
         findAccount(id);
-        return ledgerEntries.findByAccountId(id).stream()
+        // Preserve the full-history response for clients that omit both parameters.
+        int size = limit != null ? limit : (afterId == null ? Integer.MAX_VALUE : 50);
+        return ledgerEntries.findByAccountId(id, afterId == null ? 0 : afterId, size).stream()
                 .map(TransactionResponse::from)
                 .toList();
     }
 
     @Transactional
     public void recordOpeningBalances() {
-        for (Account account : ledgerEntries.findAccountsWithUnledgeredBalance()) {
+        for (long id : ledgerEntries.findUnledgeredAccountIds()) {
+            Account account = lockAccount(id);
+            // Another initializer may have committed while we waited for the lock.
+            if (account.getBalancePaise() == 0 || ledgerEntries.hasEntries(id)) {
+                continue;
+            }
             ledgerEntries.append(account, LedgerEntryType.OPENING_BALANCE,
                     account.getBalancePaise(), UUID.randomUUID());
         }

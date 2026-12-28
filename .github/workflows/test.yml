@@ -2,10 +2,20 @@ name: Tests
 
 on:
   push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -15,5 +25,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Run tests
-        run: ./mvnw test
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
+      - name: Check live API and restart persistence
+        run: bash verify-live.sh
+      - name: Validate Compose configuration
+        run: docker compose config --quiet

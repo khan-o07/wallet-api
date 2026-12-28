@@ -1,11 +1,10 @@
 package com.sohaib.walletapi.account;
 
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 
 @Component
-class LedgerInitializer implements ApplicationRunner {
+class LedgerInitializer implements SmartInitializingSingleton {
     private final AccountService accounts;
 
     LedgerInitializer(AccountService accounts) {
@@ -13,7 +12,8 @@ class LedgerInitializer implements ApplicationRunner {
     }
 
     @Override
-    public void run(ApplicationArguments args) {
+    public void afterSingletonsInstantiated() {
+        // Complete the legacy backfill before the web server starts accepting writes.
         accounts.recordOpeningBalances();
     }
 }
